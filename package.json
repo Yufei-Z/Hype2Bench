@@ -1,0 +1,28 @@
+{
+  "name": "hype2bench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "npm run build && node server/index.js",
+    "dev": "node server/index.js --dev",
+    "build": "esbuild src/main.jsx --bundle --minify --outdir=dist --legal-comments=linked",
+    "test": "node --test test/*.test.js",
+    "test:browser": "node test/browser.js"
+  },
+  "dependencies": {
+    "cheerio": "1.2.0",
+    "esbuild": "0.27.2",
+    "ipaddr.js": "1.9.1",
+    "lucide-react": "0.562.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "playwright-core": "1.59.1",
+    "prettier": "3.10.3"
+  }
+}

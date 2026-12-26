@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>山谷暮色 · 播放器</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; }
+  body {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: #0c0b16;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .player {
+    position: relative;
+    width: min(100vw, 177.777778vh);
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    isolation: isolate;
+    background: linear-gradient(180deg, #382e68, #a36397 32%, #f5a17f 56%, #362c56 77%, #100e23);
+    color: white;
+    user-select: none;
+    -webkit-user-select: none;
+    container-type: inline-size;
+  }
+  .landscape {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(5, 5, 19, .77), rgba(7, 7, 24, .28) 13%, transparent 31%);
+    pointer-events: none;
+  }
+  .controls {
+    position: absolute;
+    bottom: clamp(9px, 1.85cqw, 32px);
+    left: 3.05%;
+    right: 3.05%;
+    display: flex;
+    align-items: center;
+    gap: clamp(12px, 1.75cqw, 32px);
+    height: clamp(32px, 3.5cqw, 54px);
+  }
+  button {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .icon {
+    flex: 0 0 auto;
+    width: clamp(24px, 2.45cqw, 40px);
+    height: 100%;
+    display: grid;
+    place-items: center;
+  }
+  .icon svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .15));
+  }
+  .play-button {
+    transition: opacity .15s, transform .15s;
+  }
+  .play-button:hover { opacity: .85; }
+  .play-button:active { transform: scale(.9); }
+  .play-button .pause-symbol { display: none; }
+  .play-button.playing .play-symbol { display: none; }
+  .play-button.playing .pause-symbol { display: block; }
+  .time {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: .42em;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: clamp(12px, 1.42cqw, 24px);
+    font-weight: 400;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    letter-spacing: .005em;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  }
+  .separator { opacity: .72; }
+  .timeline {
+    --progress: 0%;
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 20px;
+    height: 100%;
+    margin: 0 .35cqw;
+    outline: none;
+    cursor: pointer;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: clamp(3px, .32cqw, 5px);
+    border-radius: 99px;
+    transform: translateY(-50%);
+    background: rgba(231, 231, 242, .46);
+  }
+  .elapsed {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--progress);
+    border-radius: inherit;
+    background: #fff;
+  }
+  .thumb {
+    position: absolute;
+    left: var(--progress);
+    top: 50%;
+    width: clamp(12px, 1.25cqw, 21px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, .2);
+    transform: translate(-50%, -50%);
+    transition: scale .15s ease;
+    transform-origin: 0 0;
+  }
+  .timeline:hover .thumb,
+  .timeline.dragging .thumb { scale: 1.16; }
+  .play-button:focus-visible,
+  .fullscreen:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 4px;
+    border-radius: 3px;
+  }
+  .timeline:focus-visible .track {
+    outline: 2px solid rgba(255, 255, 255, .7);
+    outline-offset: 6px;
+  }
+  .fullscreen { transition: transform .18s ease; }
+  .fullscreen:hover { transform: scale(1.1); }
+  .fullscreen:active { transform: scale(.95); }
+  .player:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    aspect-ratio: auto;
+  }
+  @container (max-width: 500px) {
+    .controls { gap: 11px; bottom: 6px; }
+    .icon { width: 21px; }
+    .time { font-size: 11px; gap: .32em; }
+    .timeline { margin: 0 3px; }
+    .track { height: 2.5px; }
+    .thumb { width: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="player" id="player" aria-label="山谷暮色播放器">
+  <canvas class="landscape" id="landscape" width="1920" height="1080" aria-hidden="true"></canvas>
+  <div class="shade" aria-hidden="true"></div>
+  <div class="controls" role="group" aria-label="播放控制">
+    <button class="icon play-button" id="playButton" type="button" aria-label="播放" title="播放">
+      <svg class="play-symbol" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+        <path d="M7.5 4.9c0-1.25 1.36-2.02 2.43-1.39L28.1 14.61a1.62 1.62 0 0 1 0 2.78L9.93 28.49a1.61 1.61 0 0 1-2.43-1.39Z"/>
+      </svg>
+      <svg class="pause-symbol" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="4" width="7" height="24" rx="1.15"/>
+        <rect x="19" y="4" width="7" height="24" rx="1.15"/>
+      </svg>
+    </button>
+    <div class="time" aria-label="播放时间">
+      <span id="currentTime">0:00</span>
+      <span class="separator">/</span>
+      <span>0:24</span>
+    </div>
+    <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="24" aria-valuenow="0" aria-valuetext="0:00 / 0:24">
+      <div class="track">
+        <div class="elapsed"></div>
+      </div>
+      <div class="thumb"></div>
+    </div>
+    <button class="icon fullscreen" id="fullscreen" type="button" aria-label="全屏" title="全屏">
+      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+        <path d="M12 5H5v7M20 5h7v7M27 20v7h-7M12 27H5v-7"/>
+      </svg>
+    </button>
+  </div>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('landscape');
+  const context = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+  let seed = 294013;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function gradient(top, bottom, stops) {
+    const paint = context.createLinearGradient(0, top, 0, bottom);
+    for (const [position, color] of stops) paint.addColorStop(position, color);
+    return paint;
+  }
+  function glow(x, y, radiusX, radiusY, stops) {
+    context.save();
+    context.translate(x, y);
+    context.scale(radiusX, radiusY);
+    const paint = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [position, color] of stops) paint.addColorStop(position, color);
+    context.fillStyle = paint;
+    context.fillRect(-1, -1, 2, 2);
+    context.restore();
+  }
+  function paintSky() {
+    context.fillStyle = gradient(0, height, [
+      [0, '#352e61'],
+      [.135, '#554477'],
+      [.275, '#876092'],
+      [.38, '#b6769d'],
+      [.475, '#e18d9b'],
+      [.545, '#f8a487'],
+      [.615, '#ffc28b'],
+      [.715, '#c68591'],
+      [1, '#292344']
+    ]);
+    context.fillRect(0, 0, width, height);
+    glow(1110, 618, 1040, 560, [
+      [0, 'rgba(255,218,151,.92)'],
+      [.24, 'rgba(255,183,125,.62)'],
+      [.54, 'rgba(255,148,124,.22)'],
+      [1, 'rgba(255,137,141,0)']
+    ]);
+    glow(200, 160, 970, 530, [
+      [0, 'rgba(79,53,126,.2)'],
+      [1, 'rgba(67,47,115,0)']
+    ]);
+    for (let index = 0; index < 145; index++) {
+      const x = random() * width;
+      const y = random() * 390;
+      const radius = .35 + random() * .95;
+      context.fillStyle = `rgba(255,238,230,${(.12 + random() * .52) * (1 - y / 430)})`;
+      context.beginPath();
+      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.fill();
+    }
+    for (let index = 0; index < 38; index++) {
+      const x = random() * 2300 - 190;
+      const y = 145 + random() * 398;
+      const length = 85 + random() * 550;
+      const thickness = 1 + random() * 10;
+      const warm = y > 380;
+      context.save();
+      context.translate(x, y);
+      context.rotate(-.048 + random() * .044);
+      const haze = context.createLinearGradient(-length / 2, 0, length / 2, 0);
+      const tint = warm ? '255,202,171' : '233,155,190';
+      haze.addColorStop(0, `rgba(${tint},0)`);
+      haze.addColorStop(.4, `rgba(${tint},${.022 + random() * .085})`);
+      haze.addColorStop(1, `rgba(${tint},0)`);
+      context.fillStyle = haze;
+      context.beginPath();
+      context.moveTo(-length / 2, 0);
+      context.bezierCurveTo(-length * .16, -thickness * .45, length * .05, -thickness * 1.4, length / 2, -thickness * .7);
+      context.bezierCurveTo(length * .1, thickness * .18, -length * .16, thickness * .42, -length / 2, 0);
+      context.fill();
+      context.restore();
+    }
+    glow(1105, 557, 300, 210, [
+      [0, 'rgba(255,232,167,.85)'],
+      [.27, 'rgba(255,204,128,.45)'],
+      [.65, 'rgba(255,181,116,.13)'],
+      [1, 'rgba(255,178,104,0)']
+    ]);
+    glow(1105, 557, 108, 108, [
+      [0, 'rgba(255,244,192,.9)'],
+      [.48, 'rgba(255,232,164,.5)'],
+      [1, 'rgba(255,202,132,0)']
+    ]);
+    context.fillStyle = gradient(508, 606, [
+      [0, '#fff4cf'],
+      [1, '#ffdf9f']
+    ]);
+    context.beginPath();
+    context.arc(1105, 557, 48, 0, Math.PI * 2);
+    context.fill();
+  }
+  const noiseTable = Array.from({ length: 4096 }, () => random() * 2 - 1);
+  function noise(value) {
+    const left = Math.floor(value);
+    const fraction = value - left;
+    const blend = fraction * fraction * (3 - 2 * fraction);
+    return noiseTable[left & 4095] * (1 - blend) + noiseTable[(left + 1) & 4095] * blend;
+  }
+  function ridge(points, roughness, colors, offset, trees = 0) {
+    let section = 0;
+    const profile = [];
+    for (let x = 0; x <= width; x++) {
+      while (section < points.length - 2 && x > points[section + 1][0]) section++;
+      const first = points[section];
+      const next = points[section + 1];
+      const ratio = (x - first[0]) / (next[0] - first[0]);
+      const base = first[1] + (next[1] - first[1]) * ratio;
+      const detail = noise(x / 105 + offset) * .64 +
+        noise(x / 43 + offset * 2) * .34 +
+        noise(x / 17 + offset * 3) * .16 +
+        noise(x / 6 + offset * 4) * .09 +
+        noise(x / 2.5 + offset * 5) * .035;
+      profile.push(base + roughness * detail);
+    }
+    const upper = Math.min(...profile);
+    context.fillStyle = gradient(upper, height, colors);
+    context.beginPath();
+    context.moveTo(0, height);
+    for (let x = 0; x <= width; x++) context.lineTo(x, profile[x]);
+    context.lineTo(width, height);
+    context.closePath();
+    context.fill();
+    if (trees) {
+      for (let x = 0; x < width; x += 1.3 + random() * 4.5) {
+        const y = profile[Math.floor(x)];
+        const treeHeight = trees * (.14 + random() ** 2.1) * (.73 + .3 * noise(x / 80 + offset));
+        const half = treeHeight * (.12 + random() * .12);
+        context.beginPath();
+        context.moveTo(x, y - treeHeight);
+        for (let level = 1; level <= 4; level++) {
+          const depth = level / 4;
+          context.lineTo(x - half * depth, y - treeHeight + depth * treeHeight);
+          context.lineTo(x - half * depth * .35, y - treeHeight + depth * treeHeight * .9);
+        }
+        context.lineTo(x, y + 2);
+        for (let level = 4; level >= 1; level--) {
+          const depth = level / 4;
+          context.lineTo(x + half * depth, y - treeHeight + depth * treeHeight);
+          context.lineTo(x + half * depth * .32, y - treeHeight + depth * treeHeight * .77);
+        }
+        context.closePath();
+        context.fill();
+      }
+    }
+  }
+  function paintValley() {
+    ridge([
+      [0, 500], [145, 540], [251, 526], [376, 570], [474, 559],
+      [575, 588], [684, 573], [765, 593], [863, 581], [954, 611],
+      [1030, 626], [1124, 610], [1200, 586], [1290, 596], [1398, 556],
+      [1460, 563], [1580, 518], [1648, 532], [1757, 486], [1920, 460]
+    ], 19, [[0, '#bd7791'], [.35, '#d38c91'], [1, '#98638b']], 103);
+    ridge([
+      [0, 430], [102, 469], [197, 494], [294, 543], [420, 578],
+      [486, 589], [620, 624], [738, 615], [823, 631], [948, 658],
+      [1050, 647], [1142, 657], [1259, 620], [1355, 603], [1450, 574],
+      [1560, 577], [1650, 540], [1810, 490], [1920, 472]
+    ], 24, [[0, '#895c87'], [.43, '#ad728e'], [1, '#80547d']], 224);
+    glow(1085, 630, 720, 173, [
+      [0, 'rgba(255,185,137,.46)'],
+      [.5, 'rgba(246,150,148,.17)'],
+      [1, 'rgba(244,150,137,0)']
+    ]);
+    ridge([
+      [0, 493], [80, 490], [180, 524], [311, 589], [390, 607],
+      [480, 645], [565, 658], [643, 681], [790, 690], [920, 716],
+      [1050, 698], [1161, 677], [1250, 656], [1345, 622], [1428, 612],
+      [1565, 543], [1682, 523], [1783, 469], [1920, 428]
+    ], 28, [[0, '#635078'], [.4, '#87618a'], [1, '#57446e']], 335, 4);
+    ridge([
+      [0, 418], [125, 473], [215, 525], [331, 551], [408, 593],
+      [510, 625], [606, 660], [693, 684], [819, 725], [932, 749],
+      [1030, 789], [1195, 790], [1430, 765], [1660, 722], [1920, 650]
+    ], 29, [[0, '#493d68'], [.51, '#65517d'], [1, '#3d365e']], 446, 6);
+    ridge([
+      [0, 735], [250, 779], [500, 799], [720, 802], [866, 784],
+      [983, 755], [1112, 724], [1224, 689], [1325, 679], [1424, 632],
+      [1536, 600], [1628, 560], [1738, 509], [1824, 493], [1920, 445]
+    ], 32, [[0, '#44375f'], [.5, '#51436e'], [1, '#302b50']], 557, 9);
+    glow(942, 751, 650, 113, [
+      [0, 'rgba(202,131,171,.22)'],
+      [.6, 'rgba(162,111,165,.09)'],
+      [1, 'rgba(159,107,158,0)']
+    ]);
+    ridge([
+      [0, 522], [89, 564], [163, 573], [257, 635], [365, 672],
+      [470, 697], [568, 752], [710, 783], [865, 821], [1005, 849],
+      [1185, 896], [1367, 922], [1600, 950], [1920, 962]
+    ], 36, [[0, '#302b50'], [.48, '#373059'], [1, '#1a1837']], 668, 15);
+    ridge([
+      [0, 939], [245, 926], [438, 898], [630, 890], [784, 862],
+      [915, 842], [1080, 798], [1200, 776], [1320, 742], [1442, 705],
+      [1552, 666], [1650, 627], [1760, 599], [1840, 566], [1920, 535]
+    ], 30, [[0, '#292542'], [.55, '#282340'], [1, '#141329']], 779, 22);
+    ridge([
+      [0, 671], [104, 710], [228, 741], [317, 779], [423, 811],
+      [534, 847], [654, 878], [797, 911], [970, 939], [1130, 955],
+      [1335, 932], [1488, 898], [1610, 854], [1744, 800], [1920, 745]
+    ], 30, [[0, '#1e1d37'], [.55, '#19172e'], [1, '#101025']], 883, 36);
+    ridge([
+      [0, 796], [160, 839], [286, 864], [427, 906], [578, 943],
+      [765, 972], [960, 990], [1188, 975], [1360, 948], [1537, 901],
+      [1693, 864], [1822, 799], [1920, 775]
+    ], 25, [[0, '#131329'], [1, '#0d0d20']], 990, 51);
+  }
+  function paintBirds() {
+    const birds = [
+      [786, 409, 12, -.12],
+      [824, 426, 8, .16],
+      [855, 399, 9, -.2],
+      [758, 437, 6, .14],
+      [898, 418, 5, -.09]
+    ];
+    for (const [x, y, size, angle] of birds) {
+      context.save();
+      context.translate(x, y);
+      context.rotate(angle);
+      context.strokeStyle = 'rgba(66,45,75,.65)';
+      context.lineWidth = size * .14;
+      context.lineCap = 'round';
+      context.beginPath();
+      context.moveTo(-size, -size * .23);
+      context.quadraticCurveTo(-size * .45, -size * .3, 0, size * .2);
+      context.quadraticCurveTo(size * .4, -size * .38, size, -size * .32);
+      context.stroke();
+      context.restore();
+    }
+  }
+  function grain() {
+    const pixels = context.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    for (let index = 0; index < data.length; index += 4) {
+      const amount = (random() + random() - 1) * 4.2;
+      data[index] += amount;
+      data[index + 1] += amount;
+      data[index + 2] += amount;
+    }
+    context.putImageData(pixels, 0, 0);
+  }
+  paintSky();
+  paintValley();
+  paintBirds();
+  grain();
+
+  const player = document.getElementById('player');
+  const playButton = document.getElementById('playButton');
+  const timeline = document.getElementById('timeline');
+  const currentTime = document.getElementById('currentTime');
+  const fullscreen = document.getElementById('fullscreen');
+  const duration = 24;
+  let position = 0;
+  let playing = false;
+  let dragging = false;
+  let resumeAfterDrag = false;
+  let activePointer = null;
+  let startTime = 0;
+  let startPosition = 0;
+  let animationFrame = 0;
+  let displayedSecond = -1;
+
+  function formatTime(seconds) {
+    return '0:' + String(Math.floor(seconds)).padStart(2, '0');
+  }
+  function render() {
+    timeline.style.setProperty('--progress', `${position / duration * 100}%`);
+    const second = Math.floor(position);
+    if (second !== displayedSecond) {
+      displayedSecond = second;
+      const label = formatTime(position);
+      currentTime.textContent = label;
+      timeline.setAttribute('aria-valuetext', `${label} / 0:24`);
+    }
+    timeline.setAttribute('aria-valuenow', position.toFixed(2));
+  }
+  function updateButton() {
+    const label = playing ? '暂停' : '播放';
+    playButton.classList.toggle('playing', playing);
+    playButton.setAttribute('aria-label', label);
+    playButton.title = label;
+  }
+  function synchronize(now) {
+    position = Math.min(duration, startPosition + (now - startTime) / 1000);
+    if (position >= duration) {
+      position = duration;
+      playing = false;
+      updateButton();
+    }
+    render();
+  }
+  function tick(now) {
+    if (!playing || dragging) return;
+    synchronize(now);
+    if (playing) animationFrame = requestAnimationFrame(tick);
+  }
+  function play() {
+    if (position >= duration) position = 0;
+    startPosition = position;
+    startTime = performance.now();
+    playing = true;
+    updateButton();
+    render();
+    cancelAnimationFrame(animationFrame);
+    animationFrame = requestAnimationFrame(tick);
+  }
+  function pause() {
+    if (playing && !dragging) synchronize(performance.now());
+    playing = false;
+    cancelAnimationFrame(animationFrame);
+    updateButton();
+    render();
+  }
+  function toggle() {
+    if (dragging) return;
+    if (playing) pause();
+    else play();
+  }
+  function seek(seconds) {
+    position = Math.max(0, Math.min(duration, seconds));
+    startPosition = position;
+    startTime = performance.now();
+    if (!dragging && position >= duration) {
+      playing = false;
+      cancelAnimationFrame(animationFrame);
+      updateButton();
+    }
+    render();
+  }
+  function seekPointer(event) {
+    const bounds = timeline.getBoundingClientRect();
+    const fraction = (event.clientX - bounds.left) / bounds.width;
+    seek(fraction * duration);
+  }
+  playButton.addEventListener('click', toggle);
+  timeline.addEventListener('pointerdown', event => {
+    if (activePointer !== null || event.button !== 0) return;
+    event.preventDefault();
+    if (playing) synchronize(performance.now());
+    resumeAfterDrag = playing;
+    dragging = true;
+    activePointer = event.pointerId;
+    cancelAnimationFrame(animationFrame);
+    timeline.classList.add('dragging');
+    timeline.setPointerCapture(event.pointerId);
+    seekPointer(event);
+  });
+  timeline.addEventListener('pointermove', event => {
+    if (event.pointerId !== activePointer) return;
+    seekPointer(event);
+  });
+  function endDrag(event) {
+    if (event.pointerId !== activePointer) return;
+    if (event.type === 'pointerup') seekPointer(event);
+    activePointer = null;
+    dragging = false;
+    timeline.classList.remove('dragging');
+    if (timeline.hasPointerCapture(event.pointerId)) {
+      timeline.releasePointerCapture(event.pointerId);
+    }
+    if (resumeAfterDrag && position < duration) {
+      play();
+    } else {
+      playing = false;
+      updateButton();
+      render();
+    }
+  }
+  timeline.addEventListener('pointerup', endDrag);
+  timeline.addEventListener('pointercancel', endDrag);
+  timeline.addEventListener('lostpointercapture', endDrag);
+  timeline.addEventListener('keydown', event => {
+    if (dragging) return;
+    const actions = {
+      ArrowLeft: () => seek(position - 1),
+      ArrowRight: () => seek(position + 1),
+      ArrowDown: () => seek(position - 1),
+      ArrowUp: () => seek(position + 1),
+      Home: () => seek(0),
+      End: () => seek(duration),
+      ' ': toggle,
+      Enter: toggle
+    };
+    if (Object.prototype.hasOwnProperty.call(actions, event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+      actions[event.key]();
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.code === 'Space' && !event.repeat && !event.target.closest('button,[role="slider"]')) {
+      event.preventDefault();
+      toggle();
+    }
+  });
+  fullscreen.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (player.requestFullscreen) {
+        await player.requestFullscreen();
+      }
+    } catch {}
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const label = document.fullscreenElement ? '退出全屏' : '全屏';
+    fullscreen.title = label;
+    fullscreen.setAttribute('aria-label', label);
+  });
+  render();
+  updateButton();
+})();
+</script>
+</body>
+</html>

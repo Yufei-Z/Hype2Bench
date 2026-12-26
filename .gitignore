@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.benchflow/
+.DS_Store
+.env
+
+.hype2bench/
+.env.*
+*.log
